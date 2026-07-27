@@ -3,8 +3,10 @@
 ## CLI 调用
 
 ```bash
-/home/workspace/sw/miniconda3/envs/sunset-glow/bin/python <SKILL_DIR>/glow_predict/glow_predict.py --location <城市名>
+<SNIPPET_DIR>/glow_predict/glow_predict.py --location <城市名>
 ```
+
+Python 环境：`~/.openclaw/skills/sunset-glow/.venv/bin/python`（或系统 conda 环境中 cfgrib 可用的 python）
 
 可选参数：
 - `--type sunset|sunrise` 默认 sunset

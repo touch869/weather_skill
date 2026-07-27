@@ -56,7 +56,7 @@
 from data.db import GlowDB
 from pathlib import Path
 
-db = GlowDB(Path('<SKILL_DIR>/glow_predict/storage/glow.db'))
+db = GlowDB(Path('<SNIPPET_DIR>/glow_predict/storage/glow.db'))
 obs_id = db.save_observation({
     'city': '<城市>',
     'event_type': 'sunset',
@@ -68,8 +68,8 @@ obs_id = db.save_observation({
 db.update_observation(obs_id, {'obs_mcc': 0})
 ```
 
-Python 环境：`/home/workspace/sw/miniconda3/envs/sunset-glow/bin/python`
-需要在 `<SKILL_DIR>/glow_predict/` 下执行，或把目录加到 sys.path。
+Python 环境：`<PYTHON>`
+需要在 `<SNIPPET_DIR>/glow_predict/` 下执行，或把目录加到 sys.path。
 
 ## 回答后对比
 

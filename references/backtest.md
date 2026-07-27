@@ -9,11 +9,11 @@
 ### 历史预测记录
 
 ```bash
-/home/workspace/sw/miniconda3/envs/sunset-glow/bin/python -c "
-import sys; sys.path.insert(0, '<SKILL_DIR>/glow_predict')
+<PYTHON> -c "
+import sys; sys.path.insert(0, '<SNIPPET_DIR>/glow_predict')
 from data.db import GlowDB
 from pathlib import Path
-db = GlowDB(Path('<SKILL_DIR>/glow_predict/storage/glow.db'))
+db = GlowDB(Path('<SNIPPET_DIR>/glow_predict/storage/glow.db'))
 for p in db.get_predictions('<城市>', days=N):
     print(f'{p[\"target_date\"]} {p[\"event_type\"]} score={p[\"final_score\"]:.2f} src={p[\"data_source\"]}')
 "
@@ -22,11 +22,11 @@ for p in db.get_predictions('<城市>', days=N):
 ### 观测记录
 
 ```bash
-/home/workspace/sw/miniconda3/envs/sunset-glow/bin/python -c "
-import sys; sys.path.insert(0, '<SKILL_DIR>/glow_predict')
+<PYTHON> -c "
+import sys; sys.path.insert(0, '<SNIPPET_DIR>/glow_predict')
 from data.db import GlowDB
 from pathlib import Path
-db = GlowDB(Path('<SKILL_DIR>/glow_predict/storage/glow.db'))
+db = GlowDB(Path('<SNIPPET_DIR>/glow_predict/storage/glow.db'))
 for o in db.get_observations('<城市>', days=N):
     print(f'{o[\"target_date\"]} hcc={o[\"obs_hcc\"]} mcc={o[\"obs_mcc\"]} lcc={o[\"obs_lcc\"]} hor={o[\"obs_horizon\"]} glow={o[\"obs_glow\"]}')
 "
@@ -35,11 +35,11 @@ for o in db.get_observations('<城市>', days=N):
 ### 因子偏差矩阵
 
 ```bash
-/home/workspace/sw/miniconda3/envs/sunset-glow/bin/python -c "
-import sys; sys.path.insert(0, '<SKILL_DIR>/glow_predict')
+<PYTHON> -c "
+import sys; sys.path.insert(0, '<SNIPPET_DIR>/glow_predict')
 from data.db import GlowDB
 from pathlib import Path
-db = GlowDB(Path('<SKILL_DIR>/glow_predict/storage/glow.db'))
+db = GlowDB(Path('<SNIPPET_DIR>/glow_predict/storage/glow.db'))
 rows = db.get_accuracy_by_factor('<城市>')
 for r in rows:
     print(r)
@@ -49,11 +49,11 @@ for r in rows:
 ### 总体准确率
 
 ```bash
-/home/workspace/sw/miniconda3/envs/sunset-glow/bin/python -c "
-import sys; sys.path.insert(0, '<SKILL_DIR>/glow_predict')
+<PYTHON> -c "
+import sys; sys.path.insert(0, '<SNIPPET_DIR>/glow_predict')
 from data.db import GlowDB
 from pathlib import Path
-db = GlowDB(Path('<SKILL_DIR>/glow_predict/storage/glow.db'))
+db = GlowDB(Path('<SNIPPET_DIR>/glow_predict/storage/glow.db'))
 acc = db.get_accuracy('<城市>')
 print(acc)
 "
