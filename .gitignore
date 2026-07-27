@@ -12,10 +12,7 @@ glow_predict/storage/*.db
 .cdsapirc
 cds_api_key.txt
 
-# Planning files (不属于 skill)
-task_plan.md
-progress.md
-findings.md
+# Planning files moved to docs/
 
 # IDE
 .vscode/
