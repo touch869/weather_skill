@@ -40,7 +40,11 @@ def sun_event_time(
     """
     obs = get_observer(lat, lon)
     if date is not None:
-        obs.date = date
+        # date 是“目标本地日 00:00”的 naive 值，ephem 会按 UTC 解释它，
+        # 实际落在本地 08:00（UTC+8）——已过当天日出，导致 next_rising
+        # 跳到次日（sunrise 事件整体偏后一天；sunset 不受影响）。
+        # 减去 tz_offset 对齐到“本地目标日 00:00”，两类事件都落在当天。
+        obs.date = date - timedelta(hours=tz_offset)
 
     if event == "sunset":
         raw = obs.next_setting(ephem.Sun())
