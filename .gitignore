@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Data cache
+glow_predict/storage/cache/
+glow_predict/storage/*.db
+
+# CDS API key (不入 git)
+.cdsapirc
+cds_api_key.txt
+
+# Planning files (不属于 skill)
+task_plan.md
+progress.md
+findings.md
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
