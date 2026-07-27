@@ -14,6 +14,42 @@ metadata:
 
 # Sunset Glow
 
+## 环境准备
+
+首次使用前需准备：
+
+### 1. Python 环境
+
+```bash
+conda create -n sunset-glow python=3.12 -y
+conda activate sunset-glow
+conda install -c conda-forge cfgrib eccodes xarray numpy ephem cdsapi netCDF4 pytest -y
+```
+
+### 2. CDS API Key（CAMS 气溶胶数据）
+
+CAMS 数据免费但需注册。agent 首次运行时若发现 `~/.cdsapirc` 不存在，应：
+1. 询问用户是否有 CDS 账号
+2. 引导用户到 https://ads.atmosphere.copernicus.eu/how-to-api 注册获取 Key
+3. 询问用户 Key，写入 `~/.cdsapirc`：
+```
+url: https://ads.atmosphere.copernicus.eu/api
+key: <用户提供的key>
+```
+4. 提醒用户登录 CDS 网站接受数据集使用协议（首次必须手动勾选）
+
+无 Key 时 skill 仍可运行，自动降级为 GFS-only 模式（AOD 相关评分用湿度+能见度替代）。
+
+### 3. 验证
+
+```bash
+conda activate sunset-glow
+cd <SNIPPET_DIR>/glow_predict
+python -m pytest tests/ -v
+```
+
+108 tests 全过即环境就绪。
+
 ## 子功能路由
 
 | 意图 | 加载 | 动作 |
@@ -27,4 +63,3 @@ metadata:
 - 报告是给 agent 读的数据卡片，**不要直接转发给用户**，agent 要做分析后用人话输出
 - 超参来自 config.yaml，可通过回测校准
 - 每次预测约 30s-1min（取决于网络）
-- Python 环境和工程路径见 `references/predict.md`
