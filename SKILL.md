@@ -16,6 +16,8 @@ metadata:
 
 ## 环境准备
 
+> 占位符约定：本 skill 及 references 中 `<SKILL_DIR>` 指本 skill 安装目录，`<PYTHON>` 指 cfgrib 可用的 python（探测方式见下文）。
+
 首次使用前需准备：
 
 ### 1. Python 环境
@@ -44,7 +46,7 @@ key: <用户提供的key>
 
 ```bash
 conda activate sunset-glow
-cd <SNIPPET_DIR>/glow_predict
+cd <SKILL_DIR>/glow_predict
 python -m pytest tests/ -v
 ```
 

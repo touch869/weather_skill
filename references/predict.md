@@ -2,11 +2,16 @@
 
 ## CLI 调用
 
+`<PYTHON>` = 当前环境中 cfgrib 可用的 python，`<SKILL_DIR>` = 本 skill 安装目录。
+
 ```bash
-<SNIPPET_DIR>/glow_predict/glow_predict.py --location <城市名>
+<PYTHON> <SKILL_DIR>/glow_predict/glow_predict.py --location <城市名>
 ```
 
-Python 环境：`~/.openclaw/skills/sunset-glow/.venv/bin/python`（或系统 conda 环境中 cfgrib 可用的 python）
+agent 首次运行时应探测 `<PYTHON>`：
+1. 尝试 `conda run -n sunset-glow python`
+2. 失败则尝试系统 `python3`
+3. 记住可用路径，后续复用
 
 可选参数：
 - `--type sunset|sunrise` 默认 sunset

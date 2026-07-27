@@ -49,14 +49,16 @@
 
 ## 写入数据库
 
-每收到一个回答，立即更新数据库（渐进写入）。
+agent 通过 python 脚本操作 DB。SKILL_DIR 为本 skill 安装目录。
 
 ```python
-# 首次回答：创建 observation 记录
+import sys; sys.path.insert(0, '<SKILL_DIR>/glow_predict')
 from data.db import GlowDB
 from pathlib import Path
 
-db = GlowDB(Path('<SNIPPET_DIR>/glow_predict/storage/glow.db'))
+db = GlowDB(Path('<SKILL_DIR>/glow_predict/storage/glow.db'))
+
+# 首次回答：创建 observation 记录
 obs_id = db.save_observation({
     'city': '<城市>',
     'event_type': 'sunset',
@@ -67,9 +69,6 @@ obs_id = db.save_observation({
 # 后续回答：更新已有记录
 db.update_observation(obs_id, {'obs_mcc': 0})
 ```
-
-Python 环境：`<PYTHON>`
-需要在 `<SNIPPET_DIR>/glow_predict/` 下执行，或把目录加到 sys.path。
 
 ## 回答后对比
 
