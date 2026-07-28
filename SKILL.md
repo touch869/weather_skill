@@ -1,5 +1,5 @@
 ---
-name: sunset-glow
+name: weather
 description: "预测晚霞/朝霞概率，引导结构化观测反馈，回测分析评分模型准确度。"
 metadata:
   triggers:
@@ -12,7 +12,7 @@ metadata:
     - glow
 ---
 
-# Sunset Glow
+# Weather
 
 ## 环境准备
 
@@ -50,7 +50,7 @@ cd <SKILL_DIR>/glow_predict
 python -m pytest tests/ -v
 ```
 
-108 tests 全过即环境就绪。
+190 tests 全过即环境就绪。
 
 ## 子功能路由
 
