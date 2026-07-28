@@ -19,6 +19,9 @@ def cloud_quality_score(
     >>> cloud_quality_score(1.0)
     0.0
     """
+    # None 容错：parser 在 GRIB 缺云变量时返回 None，视为缺失（=0）
+    if cloud_cover is None:
+        return 0.0
     if cloud_cover <= 0 or cloud_cover >= 1:
         return 0.0
     if optimal_min <= cloud_cover <= optimal_max:
@@ -68,6 +71,9 @@ def compute_quality(
     True
     """
     q = config["quality"]
+    # None 容错：下载残缺时 parser 可能返回 None，统一归 0 避免 TypeError
+    hcc = 0.0 if hcc is None else hcc
+    mcc = 0.0 if mcc is None else mcc
     hcc_s = cloud_quality_score(hcc, q["hcc_optimal_min"], q["hcc_optimal_max"])
     mcc_s = cloud_quality_score(mcc, q["mcc_optimal_min"], q["mcc_optimal_max"])
 

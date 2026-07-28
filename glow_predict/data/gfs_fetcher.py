@@ -41,14 +41,18 @@ def find_latest_gfs_run(
     base_url: str,
     max_age_hours: int = 12,
     cycle: str = "latest",
+    now: Optional[datetime] = None,
 ) -> Optional[tuple[str, str]]:
     """
     查找最新可用的 GFS 运行周期。
 
+    Args:
+        now: 当前时间（测试注入用），None=datetime.now(timezone.utc)
+
     Returns:
         (run_date "YYYYMMDD", run_hour "00"/"06"/"12"/"18") 或 None
     """
-    now = datetime.now(timezone.utc)
+    now = now if now is not None else datetime.now(timezone.utc)
 
     if cycle == "latest":
         candidates = ["18", "12", "06", "00"]
@@ -85,6 +89,16 @@ def find_latest_gfs_run(
             try:
                 resp = requests.head(test_url, params=params, timeout=10, allow_redirects=True)
                 if resp.status_code == 200:
+                    # 计算周期年龄：偏旧时 warning，避免静默用旧数据预报
+                    run_dt = check_date.replace(
+                        hour=int(hour), minute=0, second=0, tzinfo=timezone.utc
+                    )
+                    age_hours = (now - run_dt).total_seconds() / 3600
+                    if age_hours > max_age_hours:
+                        logger.warning(
+                            f"⚠️ 最新可用 GFS 周期 {date_str} {hour}z 已偏旧 "
+                            f"{age_hours:.0f}h (>{max_age_hours}h)，预报精度可能下降"
+                        )
                     logger.info(f"✅ 找到 GFS 运行周期: {date_str} {hour}z")
                     return date_str, hour
             except requests.RequestException:
@@ -279,5 +293,19 @@ def download_gfs_all_vars(
         )
         if ok:
             results[batch_name] = out_path
+
+    # 完整性校验：所有请求的变量必须都被某个成功批次覆盖。
+    # 批次部分失败时（如 batch1 云变量下载中断、batch2 风场成功），
+    # 不能返回残缺结果让 caller 误判数据完整 → 下游算错分（比崩溃更危险）。
+    covered = set()
+    for batch_name in results:
+        covered.update(batch_vars.get(batch_name, []))
+    requested_known = {v for v in variables if v in GFS_VAR_MAP}
+    missing = requested_known - covered
+    if missing:
+        logger.error(
+            f"❌ 下载不完整，缺失变量: {sorted(missing)} → 视为整体失败，不返回残缺数据"
+        )
+        return {}
 
     return results

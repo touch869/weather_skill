@@ -846,3 +846,6 @@ SKILL.md 精简，只放触发规则和子功能路由。三个功能的详细�
 | GFS 气压 100632 hPa | parser 未转换单位，GFS sp 输出 Pa | 除以 100 转 hPa | Phase 4 |
 | CAMS 400 Bad Request | 传了 area 参数，CDS API 不接受 area+netcdf_zip | 去掉 area，用 netcdf_zip 格式 | Phase 4 |
 | CAMS parser TypeError | forecast_reference_time 维度未 squeeze | 适配 forecast_period + squeeze | Phase 4 |
+| compute_quality None 崩溃 | parser 缺云变量返回 None，get("hcc",0) 仍 None | 入口 None→0 容错 | Phase 4b后续 |
+| 下载批次部分失败返回残缺 | batch1 失败 batch2 成功仍返回非空 | 末尾校验变量覆盖，缺失返回 {} | Phase 4b后续 |
+| 静默退旧 GFS 周期 | HEAD 失败退前天周期不提示 | 加 now 参数 + 年龄>max_age warning | Phase 4b后续 |

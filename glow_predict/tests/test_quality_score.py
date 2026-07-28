@@ -418,3 +418,41 @@ class TestComputeBoundaryDistance:
                 )
                 assert 0.0 <= r["score"] <= 1.0, f"out: fill={fill} az={az} → {r}"
                 assert 0.0 <= r["distance"] <= 500.0
+
+
+class TestNoneRobustness:
+    """数据缺失容错：parser 在 GRIB 缺云变量时返回 None（而非 0），评分不得崩溃。
+
+    真实故障：NOMADS 下载中断，GFS 只拿到风场没拿到云变量 →
+    weather["hcc"]=None → compute_quality → cloud_quality_score(None) →
+    TypeError: '<=' not supported between NoneType and int。
+    期望：None 视为缺失（=0），品质分归零而非崩溃。
+    """
+
+    def test_cloud_quality_score_none_returns_zero(self):
+        """cloud_quality_score(None) → 0，不崩溃。"""
+        assert cloud_quality_score(None) == 0.0
+
+    def test_cloud_quality_score_none_with_optimal_args(self):
+        """带 optimal 参数时 None 同样不崩溃。"""
+        assert cloud_quality_score(None, 0.3, 0.7) == 0.0
+
+    def test_compute_quality_none_hcc_no_crash(self):
+        """hcc=None → 走提前退出（None 视为 0 < 阈值），score=0。"""
+        result = compute_quality(
+            None, None, None,
+            lat=30.0, lon=120.0, sun_azimuth=290.0,
+            config=SCORING_CONFIG,
+        )
+        assert result["score"] == 0.0
+
+    def test_compute_quality_none_hcc_mcc_real_no_crash(self):
+        """hcc=None + mcc=None + hcc_2d=None（全缺失）→ score=0，结构完整。"""
+        result = compute_quality(
+            None, None, None,
+            lat=30.0, lon=120.0, sun_azimuth=290.0,
+            config=SCORING_CONFIG,
+        )
+        assert result["score"] == 0.0
+        assert "boundary_distance" in result
+        assert result["boundary_distance"] == 0.0

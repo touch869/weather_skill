@@ -183,3 +183,11 @@
   - 物理正确：满云+天边无缝=无霞光空间
 - [19:00] 全量测试：**181 passed，0 failures** 全绿
 - **覆盖率**：model 96-100% / utils 100% / parser 86% / reporter 从 0% 提升 / db 81%。cams_fetcher 0%（网络依赖历史问题，未覆盖）
+
+### Phase 4b 后续：健壮性 bug 修复 ✅
+- [2026-07-28] 真实预测（杭州 7/29 朝霞）NOMADS 网络抖动暴露 3 个 bug，TDD 修复：
+  - **Bug1 compute_quality None 崩溃**：parser 在 GRIB 缺云变量时返回 None，`weather.get("hcc",0)` 仍 None → cloud_quality_score TypeError。修：入口 None→0。TDD +4 测试
+  - **Bug2 download_gfs_all_vars 批次部分失败仍返回**：batch1（云变量）下载中断、batch2（风场）成功 → 返回非空残缺 → caller 误判完整 → 算错分（比崩溃危险）。修：末尾校验所有请求变量被成功批次覆盖，缺失返回 {}。TDD +3 测试
+  - **Bug3 find_latest_gfs_run 静默退旧周期**：最新周期 HEAD 失败时退到前天周期，不提示数据偏旧 30+h。修：加 now 参数（测试注入）+ 返回前算年龄，超 max_age warning。TDD +2 测试
+- 全量测试：**190 passed**（181 + 9 健壮性）
+- 真实 e2e 验证（杭州 sunset 缓存命中）：综合分 0.18，正常路径无回归
