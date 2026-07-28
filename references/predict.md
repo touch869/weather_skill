@@ -8,9 +8,9 @@
 <PYTHON> <SKILL_DIR>/glow_predict/glow_predict.py --location <城市名>
 ```
 
-agent 首次运行时应探测 `<PYTHON>`：
-1. 尝试 `conda run -n sunset-glow python`
-2. 失败则尝试系统 `python3`
+agent 首次运行时应探测 `<PYTHON>`（一个能解析 GRIB2 的 python，**不绑定具体环境名**）：
+1. 依次尝试 `python`、`python3`，对每个执行 `python -c "import cfgrib, xarray, ephem"`，第一个成功的即 `<PYTHON>`
+2. 都失败则提示用户："未找到含 cfgrib 等依赖的 python，请激活对应环境（见 SKILL.md 环境准备）后重试"
 3. 记住可用路径，后续复用
 
 可选参数：

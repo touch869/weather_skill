@@ -120,8 +120,8 @@
 ### 安装命令总结
 
 ```bash
-conda create -n sunset-glow python=3.12
-conda activate sunset-glow
+conda create -n glow python=3.12   # 环境名自定
+conda activate glow
 
 # 系统级依赖（conda-forge）
 conda install -c conda-forge cartopy cfgrib eccodes netcdf4 xarray matplotlib scipy pandas pillow -y

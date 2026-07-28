@@ -22,9 +22,14 @@ metadata:
 
 ### 1. Python 环境
 
+需要一个含以下依赖的 Python 环境（conda / venv / 系统 python 均可，**环境名自定**）：
+
+cfgrib、eccodes（解析 GRIB2）；xarray、numpy（数据处理）；ephem（天文计算）；cdsapi、netCDF4（CAMS 气溶胶）；pytest（测试）
+
+示例（conda，环境名自定）：
 ```bash
-conda create -n sunset-glow python=3.12 -y
-conda activate sunset-glow
+conda create -n glow python=3.12 -y
+conda activate glow
 conda install -c conda-forge cfgrib eccodes xarray numpy ephem cdsapi netCDF4 pytest -y
 ```
 
@@ -44,8 +49,8 @@ key: <用户提供的key>
 
 ### 3. 验证
 
+用装好依赖的那个 python：
 ```bash
-conda activate sunset-glow
 cd <SKILL_DIR>/glow_predict
 python -m pytest tests/ -v
 ```

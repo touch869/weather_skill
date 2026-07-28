@@ -191,3 +191,13 @@
   - **Bug3 find_latest_gfs_run 静默退旧周期**：最新周期 HEAD 失败时退到前天周期，不提示数据偏旧 30+h。修：加 now 参数（测试注入）+ 返回前算年龄，超 max_age warning。TDD +2 测试
 - 全量测试：**190 passed**（181 + 9 健壮性）
 - 真实 e2e 验证（杭州 sunset 缓存命中）：综合分 0.18，正常路径无回归
+
+### Skill 改名 + 去除写死环境名 ✅
+- [2026-07-28] skill 从 `sunset-glow` 改名 `weather`（commit adb41dd）：
+  - frontmatter name + 目录 `weather_skill` → `weather`
+  - conda 环境名保持 `sunset-glow`（解耦：多 skill 可共用同一环境）
+- [2026-07-28] **去除写死的 conda 环境名**（环境名是用户本地实现细节，skill 不应绑定）：
+  - SKILL.md 环境准备：改依赖列表 + 通用安装示例（环境名自定），去掉 `conda activate sunset-glow`
+  - predict.md `<PYTHON>` 探测：改检测 `import cfgrib/xarray/ephem`，依次试 `python`/`python3`，不再 `conda run -n sunset-glow`
+  - findings.md 安装命令：示例环境名改 `glow`（自定）
+  - 剩余 `sunset-glow` 引用均为历史记录（工作目录路径、环境创建史），保留不改
