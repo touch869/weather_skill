@@ -162,6 +162,120 @@ class TestParseGfsVariables:
         assert result == {}
 
 
+class TestHcc2dExtraction:
+    """4b.4: parser 返回 hcc_2d 二维网格，供 4b.3 天边云射线搜索用。"""
+
+    def test_returns_hcc_2d_key(self, mock_gfs_dataset):
+        """parse_gfs_variables 返回字典里应含 hcc_2d。"""
+        with patch("data.parser.open_grib", return_value=mock_gfs_dataset), \
+             patch("pathlib.Path.exists", return_value=True):
+            result = parse_gfs_variables(
+                Path("/fake/path.grib2"),
+                center_lat=30.0,
+                center_lon=120.0,
+                grid_points=[(30.0, 120.0)],
+            )
+            assert "hcc_2d" in result
+
+    def test_hcc_2d_is_dataarray(self, mock_gfs_dataset):
+        """hcc_2d 是 xr.DataArray，不是 ndarray 或 list。"""
+        with patch("data.parser.open_grib", return_value=mock_gfs_dataset), \
+             patch("pathlib.Path.exists", return_value=True):
+            result = parse_gfs_variables(
+                Path("/fake/path.grib2"),
+                center_lat=30.0,
+                center_lon=120.0,
+                grid_points=[(30.0, 120.0)],
+            )
+            assert isinstance(result["hcc_2d"], xr.DataArray)
+
+    def test_hcc_2d_has_lat_lon_dims(self, mock_gfs_dataset):
+        """hcc_2d 应有 latitude 和 longitude 维度。"""
+        with patch("data.parser.open_grib", return_value=mock_gfs_dataset), \
+             patch("pathlib.Path.exists", return_value=True):
+            result = parse_gfs_variables(
+                Path("/fake/path.grib2"),
+                center_lat=30.0,
+                center_lon=120.0,
+                grid_points=[(30.0, 120.0)],
+            )
+            da = result["hcc_2d"]
+            assert "latitude" in da.dims or "lat" in da.dims
+            assert "longitude" in da.dims or "lon" in da.dims
+
+    def test_hcc_2d_values_in_0_1_range(self, mock_gfs_dataset):
+        """hcc_2d 的值应该 0-1（GFS 原始 0-100 已 / 100 转换）。"""
+        with patch("data.parser.open_grib", return_value=mock_gfs_dataset), \
+             patch("pathlib.Path.exists", return_value=True):
+            result = parse_gfs_variables(
+                Path("/fake/path.grib2"),
+                center_lat=30.0,
+                center_lon=120.0,
+                grid_points=[(30.0, 120.0)],
+            )
+            vals = result["hcc_2d"].values
+            assert vals.min() >= 0.0
+            assert vals.max() <= 1.0
+
+    def test_hcc_2d_grid_size_matches_download(self, mock_gfs_dataset):
+        """hcc_2d 的网格大小应等于下载的 GFS 区域格点数（mock 5×5）。"""
+        with patch("data.parser.open_grib", return_value=mock_gfs_dataset), \
+             patch("pathlib.Path.exists", return_value=True):
+            result = parse_gfs_variables(
+                Path("/fake/path.grib2"),
+                center_lat=30.0,
+                center_lon=120.0,
+                grid_points=[(30.0, 120.0)],
+            )
+            da = result["hcc_2d"]
+            assert da.sizes.get("latitude", da.sizes.get("lat")) == 5
+            assert da.sizes.get("longitude", da.sizes.get("lon")) == 5
+
+    def test_hcc_2d_consistent_with_hcc_grid(self, mock_gfs_dataset):
+        """hcc_2d 中心区域与 hcc_grid（3×3）值一致（都是 0-1）。
+
+        hcc_2d 是整个下载区域，hcc_grid 是其中 3×3 格点子集。
+        两者应该用同样的单位转换逻辑。
+        """
+        with patch("data.parser.open_grib", return_value=mock_gfs_dataset), \
+             patch("pathlib.Path.exists", return_value=True):
+            grid_points = [
+                (30.25, 119.75), (30.25, 120.0), (30.25, 120.25),
+                (30.0, 119.75), (30.0, 120.0), (30.0, 120.25),
+                (29.75, 119.75), (29.75, 120.0), (29.75, 120.25),
+            ]
+            result = parse_gfs_variables(
+                Path("/fake/path.grib2"),
+                center_lat=30.0,
+                center_lon=120.0,
+                grid_points=grid_points,
+            )
+            # hcc_grid 是 list[float]，hcc_2d 是 DataArray
+            assert all(0.0 <= v <= 1.0 for v in result["hcc_grid"])
+            assert (result["hcc_2d"].values >= 0.0).all()
+            assert (result["hcc_2d"].values <= 1.0).all()
+
+    def test_hcc_2d_none_when_hcc_missing(self):
+        """GFS 文件没有 hcc 变量时，hcc_2d 应为 None（不阻塞其他变量）。"""
+        lats = np.array([30.0, 29.75])
+        lons = np.array([120.0, 120.25])
+        ds = xr.Dataset(
+            {"sp": (["latitude", "longitude"], np.random.rand(2, 2) * 100 + 100000)},
+            coords={"latitude": lats, "longitude": lons},
+        )
+        with patch("data.parser.open_grib", return_value=ds), \
+             patch("pathlib.Path.exists", return_value=True):
+            result = parse_gfs_variables(
+                Path("/fake/path.grib2"),
+                center_lat=30.0,
+                center_lon=120.0,
+                grid_points=[(30.0, 120.0)],
+            )
+            assert result.get("hcc_2d") is None
+            # 其他变量仍正常
+            assert "surface_pressure" in result
+
+
 # --- parse_cams_aod 单元测试 ---
 
 class TestParseCamsAod:

@@ -132,6 +132,7 @@ scoring:
     hcc_optimal_max: 0.70
     mcc_optimal_min: 0.10
     mcc_optimal_max: 0.40
+    cloud_zero_threshold: 0.10   # 头顶 HCC < 此值 → 提前退出归零（无霞光载体）
 
   penalty:
     lcc_penalty_threshold: 0.30
@@ -147,8 +148,14 @@ scoring:
     rain_penalty_max: 0.20
 
   boundary:
-    gaussian_sigma: 1.0
-    gradient_threshold: 0.15
+    # 天边云射线搜索参数（4b.3 compute_boundary_distance）
+    # 物理依据：日落切向几何，高云(~10km)被照亮的最远水平距离
+    # = R·arccos(R/(R+h)) ≈ 357km + 折射余量 → 取 400/500
+    max_search_distance: 500.0   # km，搜索上限（找不到晴空点则归零）
+    search_step: 10.0            # km，采样步长（与 chromasky 一致）
+    optimal_distance: 400.0      # km，天边云最佳距离（此处满分 1.0）
+    cloud_zero_threshold: 0.10   # 射线上 hcc < 此值算晴空点
+    earth_radius: 6371.0         # km，大圆距离公式用
 
 # ========== 数据库 ==========
 database:

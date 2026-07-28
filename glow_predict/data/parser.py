@@ -185,6 +185,18 @@ def parse_gfs_variables(
         raw = extract_grid_values(ds, grid_points, var_name)
         result[f"{key}_grid"] = [v / 100.0 for v in raw]
 
+    # 提取 2D 高云网格（供 4b.3 天边云射线搜索用）
+    # 返回整个下载区域的 hcc DataArray，0-1 范围
+    # interp 的 fill_value 由 compute_boundary_distance 在 4b.3 处理
+    hcc_var_name = var_map["hcc"]
+    if hcc_var_name in ds:
+        hcc_2d = ds[hcc_var_name].copy()
+        # 归一化到 0-1（GFS 原始 0-100）
+        hcc_2d = hcc_2d / 100.0
+        result["hcc_2d"] = hcc_2d
+    else:
+        result["hcc_2d"] = None
+
     ds.close()
 
     logger.info(f"  GFS 变量解析完成: {available_vars}")

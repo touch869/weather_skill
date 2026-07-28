@@ -5,6 +5,7 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Optional
 import requests
+import xarray as xr
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +124,61 @@ def build_download_params(
     return params
 
 
+# GRIB 解析后的变量名 → cfgrib shortName 映射
+# 用于下载校验：检查 GRIB 是否含预期的关键变量
+GFS_VALIDATE_VAR_MAP = {
+    "HDCDC": "hcc",
+    "MCDC": "mcc",
+    "LCDC": "lcc",
+    "PRES": "sp",
+    "APCP": "tp",
+    "RH": "r2",
+    "VIS": "vis",
+    "UGRD": "u10",
+    "VGRD": "v10",
+}
+
+
+def validate_gfs_grib(grib_path: Path, gfs_variables: list[str]) -> bool:
+    """
+    校验下载的 GRIB2 文件是否含全部预期变量。
+
+    防止残缺下载（HTTP 200 但 NOMADS 只返回部分变量，如只有 sp 没有 hcc）
+    被当成有效缓存。下载完调用此函数，校验失败则删除文件。
+
+    Args:
+        grib_path: GRIB2 文件路径
+        gfs_variables: 预期的 GFS 变量名列表（如 ["HDCDC", "MCDC", "LCDC"]）
+
+    Returns:
+        True 含全部预期变量 / False 缺失或无法解析
+    """
+    if not grib_path.exists():
+        return False
+
+    # 计算预期的 cfgrib 变量名
+    expected = {GFS_VALIDATE_VAR_MAP[v] for v in gfs_variables if v in GFS_VALIDATE_VAR_MAP}
+    if not expected:
+        # 无预期变量要求，只要文件存在就算通过
+        return True
+
+    try:
+        ds = xr.open_dataset(
+            grib_path, engine="cfgrib",
+            backend_kwargs={"indexpath": "", "errors": "ignore"},
+        )
+        actual = set(ds.data_vars.keys())
+        ds.close()
+        missing = expected - actual
+        if missing:
+            logger.warning(f"  ⚠️ GRIB 缺失变量: {missing} (文件 {grib_path.name})")
+            return False
+        return True
+    except Exception as e:
+        logger.warning(f"  ⚠️ GRIB 解析失败: {e} (文件 {grib_path.name})")
+        return False
+
+
 def download_gfs_grib(
     base_url: str,
     run_date: str,
@@ -154,10 +210,14 @@ def download_gfs_grib(
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    # 缓存检查
+    # 缓存检查：文件存在 + 含全部预期变量才算命中
     if output_path.exists() and output_path.stat().st_size > 1024:
-        logger.info(f"  缓存命中: {output_path.name}")
-        return True
+        if validate_gfs_grib(output_path, variables):
+            logger.info(f"  缓存命中: {output_path.name}")
+            return True
+        else:
+            logger.warning(f"  缓存残缺（缺变量），重新下载: {output_path.name}")
+            output_path.unlink()
 
     logger.info(f"  下载: {filename}")
     try:
@@ -166,8 +226,13 @@ def download_gfs_grib(
         with open(output_path, "wb") as f:
             for chunk in resp.iter_content(chunk_size=65536):
                 f.write(chunk)
-        size_mb = output_path.stat().st_size / 1024 / 1024
-        logger.info(f"  ✅ 已保存: {output_path.name} ({size_mb:.1f}MB)")
+        size_kb = output_path.stat().st_size / 1024
+        # 下载后校验：防止 HTTP 200 但内容残缺
+        if not validate_gfs_grib(output_path, variables):
+            logger.error(f"  ❌ 下载残缺（缺变量）: {filename}")
+            output_path.unlink()
+            return False
+        logger.info(f"  ✅ 已保存: {output_path.name} ({size_kb:.0f}KB)")
         return True
     except requests.RequestException as e:
         logger.error(f"  ❌ 下载失败: {filename}: {e}")

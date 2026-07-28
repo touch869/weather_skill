@@ -26,7 +26,7 @@ from model.penalty_score import compute_penalty
 from model.correction import compute_correction
 from model.fusion import fuse
 from output.reporter import generate_report
-from utils.astronomy import sun_event_time, forecast_hours_for_event
+from utils.astronomy import sun_event_time, forecast_hours_for_event, sun_azimuth
 from utils.geo import generate_grid_points, snap_to_grid
 
 logging.basicConfig(
@@ -172,13 +172,18 @@ def predict(
     # --- 评分 ---
     scoring = cfg.scoring
 
+    # 太阳方位角（用于天边云射线搜索方向）
+    azimuth = sun_azimuth(lat, lon, event_time, tz_offset)
+
     # 品质分
     quality_result = compute_quality(
         weather.get("hcc", 0),
         weather.get("mcc", 0),
-        weather.get("hcc_grid", [0] * 9),
-        weather.get("mcc_grid", [0] * 9),
-        scoring["quality"],
+        weather.get("hcc_2d"),
+        lat,
+        lon,
+        azimuth,
+        scoring,
     )
 
     # 惩罚分
@@ -202,8 +207,10 @@ def predict(
     # 融合
     fusion_result = fuse(quality_result, penalty_result, correction_result)
 
-    # 云边界梯度（从品质分提取）
-    weather["boundary_gradient"] = quality_result.get("boundary", 0)
+    # 天边云距离 + 太阳方位角（reporter 显示用）
+    weather["boundary_distance"] = quality_result.get("boundary_distance", 0)
+    weather["boundary_score"] = quality_result.get("boundary", 0)
+    weather["sun_azimuth"] = azimuth
 
     logger.info(f"🎯 综合分: {fusion_result['final_score']:.2f}")
 

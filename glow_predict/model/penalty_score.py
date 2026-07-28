@@ -112,7 +112,9 @@ def compute_penalty(
         clarity_s = 0.5  # 无数据时给中性分
         aod_used = False
 
-    score = lcc_s * p["lcc_weight"] + clarity_s * p["aod_weight"]
+    # 乘法合成：任一短板致命，符合 chromasky 物理模型
+    # （chromasky glow_index.py: penalty = np.prod([all_scores[f] for f in penalty_factors])）
+    score = lcc_s * clarity_s
 
     return {
         "score": max(0.0, min(1.0, score)),

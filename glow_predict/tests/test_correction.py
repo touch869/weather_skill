@@ -92,3 +92,27 @@ class TestComputeCorrection:
         assert "pressure" in result
         assert "wind" in result
         assert "rain" in result
+
+    def test_none_inputs_treated_as_neutral(self):
+        """None 输入应视为中性值（不崩溃）。
+
+        真实数据中 parser 可能对某些变量返回 None（如 precipitation 缺失）。
+        compute_correction 应容错：None pressure → 无趋势、None wind → 0、
+        None precip → 0。
+        """
+        result = compute_correction(None, None, None, None, CORRECTION_CONFIG)
+        assert "total" in result
+        # None 输入应给中性结果
+        assert result["pressure"] == 0.0
+        assert result["wind"] == 0.0
+        assert result["rain"] == 0.0
+        assert result["total"] == 0.0
+
+    def test_partial_none_inputs(self):
+        """部分 None 输入应只影响对应项。"""
+        result = compute_correction(1013, 1010, None, None, CORRECTION_CONFIG)
+        # pressure 正常算（上升 → 正修正）
+        assert result["pressure"] > 0.0
+        # wind/rain None → 0
+        assert result["wind"] == 0.0
+        assert result["rain"] == 0.0

@@ -95,7 +95,8 @@ class TestAccuracy:
         assert result["count"] == 0
 
     def test_with_data(self, db):
-        # 预测 0.4，实际 0.6，误差 0.2
+        # 预测 0.4，观测 obs_glow=2（归一化 2/3≈0.667），误差 |0.4-0.667|≈0.267
+        # get_accuracy 用 obs_glow/3.0 归一化与 final_score 比较（5b.1 设计）
         db.save_prediction({
             "city": "杭州", "lat": 30.27, "lon": 120.16,
             "target_date": "2026-07-26", "event_type": "sunset",
@@ -103,8 +104,8 @@ class TestAccuracy:
         })
         db.save_observation({
             "city": "杭州", "event_type": "sunset",
-            "actual_score": 0.6, "observed_at": "2026-07-26T20:00:00",
+            "obs_glow": 2, "observed_at": "2026-07-26T20:00:00",
         })
         result = db.get_accuracy("杭州")
         assert result["count"] == 1
-        assert abs(result["mean_error"] - 0.2) < 0.01
+        assert abs(result["mean_error"] - (2 / 3.0 - 0.4)) < 0.01

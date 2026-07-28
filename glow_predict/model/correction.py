@@ -109,6 +109,12 @@ def compute_correction(
         {"total": float, "pressure": float, "wind": float, "rain": float}
     """
     c = config
+    # None 容错：parser 可能对缺失变量返回 None，视为中性值
+    pressure_now = 1013.0 if pressure_now is None else pressure_now
+    pressure_prev = 1013.0 if pressure_prev is None else pressure_prev
+    wind_speed_ms = 0.0 if wind_speed_ms is None else wind_speed_ms
+    precipitation_mm = 0.0 if precipitation_mm is None else precipitation_mm
+
     p_bonus = pressure_trend_bonus(
         pressure_now, pressure_prev, c["pressure_rising_bonus_max"]
     )

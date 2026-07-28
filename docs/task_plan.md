@@ -550,73 +550,144 @@ python glow_predict.py --location 杭州 --accuracy
 
 ---
 
-## Phase 4b: 天边云距离因子（从 #1 移植）⬜
+## Phase 4b: 评分模型对齐 chromasky-toolkit ⬜
 
 ### 背景
 
-当前"云边界梯度"只算 3×3 格点局部差异，满云时梯度恒为 0，无区分度。需要移植 #1 chromasky-toolkit 的方向性云边界搜索：沿日落/日出方位角方向搜索天边有无云缝。
+重新审视 #1 chromasky-toolkit (`glow_index.py`) 后发现，当前 glow_predict 的评分模型跟它在三处存在**物理正确性分歧**，而当前 3×3 梯度版（`boundary_score`）也只在算"头顶云层破碎度"，不是真正的"天边云距离"。本阶段按 chromasky 的物理模型重做评分核心，不做无校准的数值猜测。
 
-### 原理
+### chromasky 对比发现（重做依据）
 
-太阳光从地平线方向射来，如果那个方向有云缝（高云 <0.1），光线能穿透照射到低层大气产生霞光。如果四面八方全是满云，没有缝隙，就不会有霞光。
+逐项对比记录如下，决定本阶段改动的边界：
+
+| 维度 | chromasky | 当前 glow_predict | 判断 |
+|---|---|---|---|
+| 惩罚项合成 | `penalty = lcc_s × aod_s` 乘法 | `lcc×0.5 + clarity×0.5` 加权和 | **改**：乘法符合"任一短板致命" |
+| 天边云因子 | 沿太阳方位角射线找高云<0.1 的距离 | 3×3 高斯梯度（头顶破碎度） | **改**：chromasky 物理正确 |
+| 提前退出 | 头顶 HCC<0.1 → final=0 | 无 | **改**：补上，省算 + 物理合理 |
+| 搜索半径 | MAX=500km, OPTIMAL=400km | 原 4b 计划 200/30 | **照搬**：切向几何决定，非经验值（见下） |
+| 品质项权重 | boundary 0.8 / hcc 0.1 / mcc 0.1 | 0.4/0.2/0.4 | **不照搬**：保留当前，回测校准 |
+| HCC/MCC/LCC 曲线 | 阶梯 | 线性 | **不动**：线性更平滑，回测梯度信息更丰富 |
+| 降级方案 | 无（CAMS 挂了终止） | 湿度+能见度代理 AOD | **不动**：你更鲁棒 |
+| 修正项 | 无 | 气压/风/降水 | **不动**：你的设计亮点 |
+
+**核心原则**：移植物理模型结构（乘法惩罚 + 方向性云边界 + 提前退出），**不移植具体阈值**。chromasky 的 400/500km 是它跑全国网格时的经验值，你做单城市预测未必适用——数值参数全部留空或给保守默认，靠 `obs_horizon` vs `obs_glow` 相关性回测后填。
 
 ### 改动清单
 
-#### 4b.1 GFS 下载范围扩大
-- 当前：只下载中心点附近小区域
-- 改为：高云数据单独下载 ±2° 范围（约 ±200km），支持最大搜索距离
-- 其他变量（气压、风等）仍用小范围，不需要改
-- 文件：`data/gfs_fetcher.py` + `config.yaml`
+#### 4b.1 惩罚项改乘法合成 ✅  [最高优先级，零成本]
+- 当前 `penalty_score.compute_penalty` 最后一行：`score = lcc_s*0.5 + clarity_s*0.5`
+- 改为：`score = lcc_s * clarity_s`
+- 副作用：当 AOD 降级走 `humidity_clarity_proxy` 时，乘法会把湿度+能见度的误差放大。需确认降级路径下 `clarity_s` 的取值范围仍合理（当前 0-1，乘法后范围 0-1，OK）
+- 更新 `test_penalty_score.py`：原"加权和"边界 case 改"乘积"
+- 文件：`model/penalty_score.py` + `tests/test_penalty_score.py`
+- **完成**：TDD 流程，5 个新测试覆盖乘法特性（任一短板致命 / 不再依赖权重 / 范围 [0,1]），原 `test_no_data` 期望值从 0.75 → 0.5。22/22 penalty 测试通过，全量 111 passed（2 个 pre-existing failures 与本变更无关）。
 
-#### 4b.2 parser 解析 2D 高云网格
-- 当前：只取中心点值 + 3×3 格点
-- 新增：返回高云覆盖的 2D xarray DataArray（用于方向性插值搜索）
-- 其他变量解析不变
-- 文件：`data/parser.py`
+#### 4b.2 提前退出：头顶无高云直接归零 ✅
+- `glow_predict.py` 评分段，调用 `compute_quality` 前判断
+- `if weather.get("hcc", 0) < 0.1: final_score = 0.0` 跳过 boundary 计算
+- 物理依据：霞光需要云作为载体，头顶完全无高云则无霞光（chromasky glow_index.py:133）
+- 例外处理：降级模式下若 hcc 缺失不触发（避免误杀）
+- 文件：`glow_predict.py` + `tests/test_fusion.py`
+- **实现位置调整**：提前退出放在 `model/quality_score.py::compute_quality` 而非 `glow_predict.py`，因为它已接收原始 hcc，且能跳过 `boundary_score` 计算。放 CLI 入口反而难单测、错位。
+- **阈值**：`cloud_zero_threshold` 默认 0.1，从 `scoring.quality.cloud_zero_threshold` 读取（4b.6 会正式加入 config.yaml，当前 `q.get(..., 0.1)` 给默认值）
+- **完成**：TDD 流程，7 个新测试覆盖（< 阈值归零 / = 阈值不触发 / > 阈值正常 / 跳过 boundary / 阈值可配 / 结构完整）。22/22 quality 测试通过，全量 118 passed。
 
-#### 4b.3 天文计算新增太阳方位角
-- 新增 `sun_azimuth(lat, lon, event_time) -> float` 返回太阳方位角（度）
-- 日落时方位角约 290°（西北→西），日出时约 110°（东南→东）
-- 用 ephem 的 Sun().alt 和 Sun().az 计算
-- 文件：`utils/astronomy.py`
+#### 4b.3 天边云距离因子（替换 3×3 梯度）✅ [函数 + 接入完成]
+- ~~删除 `quality_score.boundary_score`（3×3 高斯梯度）~~ → 接入时再删
+- 新增 `compute_boundary_distance(hcc_2d, center_lat, center_lon, sun_azimuth, config)` ✅
+  - 沿太阳方位角每 `search_step` km 采样，大圆距离公式生成坐标
+  - 从 2D 高云网格 `interp` 线性插值取值，`fill_value=1.0`（出界算满云）
+  - 找第一个 `hcc < cloud_zero_threshold` 的点，返回距离
+  - 距离→分数：`≤optimal_distance` 满分线性升，`≥max_search_distance` 归零，中间线性降
+- 与 chromasky `_find_cloud_boundary_distance` 算法一致，**但参数默认值留空/保守**
+- 文件：`model/quality_score.py` + `tests/test_quality_score.py`
+- **完成**：TDD 流程，12 个测试覆盖（返回结构 / 全晴空第一步 / 全满云 max / optimal 满分 / max 归零 / 线性升 / 线性降 / 出界 fill_value=1.0 / 不同方位角 / 阈值可配 / 范围 [0,1]）。145/145 passed。
+- **接入延后到 4b.7 前**：~~`compute_boundary_distance` 函数已就绪，但 `compute_quality` 还在用旧 `boundary_score`（3×3 梯度）。~~ **已接入（4b.6 后立即做）**：
+  - `compute_quality` 新签名：`(hcc, mcc, hcc_2d, lat, lon, sun_azimuth, config)`，config 是完整 scoring dict。删旧 `boundary_score` + `hcc_grid`/`mcc_grid` 参数。
+  - `glow_predict.py` 评分段调 `sun_azimuth` 算方位角传入。
+  - **修复 sun_event_time tz bug**：旧 `utc_time + timedelta` 后 tzinfo 仍 UTC，导致 `sun_azimuth` 把本地时间当 UTC，方位角算成 45°（东北）。改 `astimezone(local_tz)`。TDD 加 2 测试。
+  - **mock 端到端验证**：quality=0.6 × penalty=0.9 × (1+0.067) = 0.576，链路正常。
+  - 153 passed。遗留：缓存 batch1 只含 sp 不含云变量（历史下载问题），reporter 还用旧字段名（4b.7 改）。
+- **fill_value 设计偏离 chromasky**：chromasky 用 `fill_value=0`（出界算晴空，因全国网格大概率延伸到晴空海洋），我们用 `fill_value=1.0`（出界算满云，单城市下载区域 ±5° 出界到未知陆地/海洋，保守不假设晴空）。测试 `test_fill_value_one_on_out_of_grid` 验证此设计。
 
-#### 4b.4 品质分算法替换
-- 删除：当前 `compute_boundary`（3×3 局部梯度）
-- 新增：`compute_boundary_distance(hcc_2d, center_lat, center_lon, sun_azimuth, config)`
-  - 沿方位角方向每 5km 采样，用大圆距离公式生成坐标
-  - 从 2D 高云网格线性插值取值
-  - 找到第一个高云 <0.1 的点，返回距离
-  - 距离 → 分数转换：≤30km 满分，>200km 零分，线性过渡
-- 文件：`model/quality_score.py`
+#### 4b.4 parser 返回 2D 高云网格 ✅
+- `parse_gfs_variables` 新增返回 `hcc_2d: xr.DataArray`（latitude/longitude 维度，0-1）
+- 现有 3×3 格点返回保留（`hcc_grid` 等，其他模块仍用）
+- 文件：`data/parser.py` + `tests/test_parser.py`
+- **完成**：TDD 流程，7 个新测试覆盖（返回 key / 是 DataArray / 有 lat-lon 维度 / 0-1 范围 / 网格大小匹配下载 / 与 hcc_grid 一致 / hcc 缺失返回 None）。19/19 parser 单元测试通过，全量 133 passed。
+- **设计决定**：`hcc_2d` 取整个下载区域（±5° ≈ 10°×10°），不是 3×3 子集——4b.3 天边云搜索要 500km ≈ 4.5°，3×3 网格太窄。`ds[hcc_var_name].copy()` 后 `/ 100.0` 归一化（与 `hcc_grid` 同逻辑）。`fill_value` 留给 4b.3 `compute_boundary_distance` 的 interp 处理。
 
-#### 4b.5 config.yaml 新增参数
+#### 4b.5 天文计算新增太阳方位角 ✅
+- 新增 `sun_azimuth(lat, lon, event_time, tz_offset=8) -> float` 返回 0-360°
+- 日落约 280-300°（西偏北），日出约 60-120°（东偏南）
+- 用 ephem `Sun(obs).az`，注意 event_time 是本地时间需转 UTC
+- 文件：`utils/astronomy.py` + `tests/test_astronomy.py`
+- **完成**：TDD 流程，8 个测试覆盖（返回范围 / 日落西方 / 日出东方 / 正午偏南 / 本地→UTC 转换 / 默认 tz_offset / 不同经度差异 / 随时间变化）。19/19 astronomy 测试通过，全量 126 passed。
+- **ephem 约定确认**：`float(sun.az)` 给弧度，用 `math.degrees()` 转度，杭州日落实测 293°（符合预期西偏北）。aware datetime 直接用，naive 按 tz_offset 减去偏移得 UTC。
+
+#### 4b.6 config.yaml 参数 ✅
 ```yaml
 boundary:
-  max_search_distance: 200    # 最大搜索距离 km
-  search_step: 5              # 步长 km
-  cloud_zero_threshold: 0.1   # 云量低于此值认为"无云"
-  optimal_distance: 30        # 最佳距离 km（此距离内分数最高）
-  earth_radius: 6371          # 地球半径 km
+  max_search_distance: 500.0  # km，切向几何上限（高云10km高度 → 357km + 折射余量）
+  search_step: 10.0           # km，与 chromasky 一致
+  cloud_zero_threshold: 0.10  # 射线上 hcc < 此值算晴空点
+  optimal_distance: 400.0     # km，天边云最佳距离（chromasky 同值，物理决定非经验值）
+  earth_radius: 6371.0
 ```
+- **参数依据（非照搬经验）**：日落时阳光切向射来，高云(~10km高)被照亮的最远水平距离 = R·arccos(R/(R+h)) ≈ 357km，加折射余量取 400/500。这是几何决定，单城市和全国网格一样。
+- `download_padding=5.0` (±5°≈±555km) 已覆盖 500km 搜索，无需改下载范围
+- 删除旧 `gaussian_sigma` / `gradient_threshold`（3×3 梯度的残留）
+- `scoring.quality.boundary_weight` 保持 0.40 不动（权重靠回测校准，不靠照搬）
+- 文件：`config.yaml`
+- 删除旧 `gaussian_sigma` / `gradient_threshold`（3×3 梯度的残留）
+- `scoring.quality.boundary_weight` 保持 0.40 不动（不照搬 chromasky 0.8，回测再说）
+- 文件：`config.yaml`
+- **完成**：TDD 流程，新建 `tests/test_config.py`（9 个测试：boundary 5 参数存在性 + 2 个旧 key 移除 + quality.cloud_zero_threshold）。config.yaml boundary 段重写，加物理依据注释。`scoring.quality.cloud_zero_threshold: 0.10` 也加入（4b.2 提前退出阈值，与 boundary.cloud_zero_threshold 是两个独立参数：一个管头顶无云，一个管射线晴空判定）。154 passed。
+- **死代码待清理**：`compute_quality` 的 `config.get("gaussian_sigma", 1.0)` 兜底仍在，留到接入时（4b.7 前）和删 `boundary_score` 一起清理。
 
-#### 4b.6 品质分权重调整
-- 当前：高云 40% + 中云 20% + 局部梯度 40%
-- 调整为：高云 30% + 中云 20% + 天边云距离 50%
-- 天边云是最关键因子（#1 也给了最高权重 8:1:1）
+#### 4b.7 reporter 报告更新 ✅
+- "云边界梯度: 0.23" → "天边云距离: {dist}km (方位{az}°) {有云缝/四面满云}"
+- 阈值从 config 运行时回填（保持 reporter 约束）
+- 文件：`output/reporter.py`
+- **完成**：
+  - `compute_quality` 返回值加 `boundary_distance`（km），提前退出路径返回 0
+  - `glow_predict.py` 把 `boundary_distance`/`sun_azimuth` 存进 weather dict（替代旧 `boundary_gradient`）
+  - reporter 新增 `describe_boundary_distance(dist, optimal, max)`，输出"天边云距离: 380km (方位293°) (最佳~400km, >500km 无云缝, 天边云位置较佳)"
+  - 评分段"云边界" → "天边云: 0.95 (380km, 天边云位置较佳)"
+  - 阈值从 `config_scoring["boundary"]` 运行时读取
+- **额外修复：下载残缺文件校验**（fetcher）：
+  - 根因：缓存文件检查 `size > 1024` 太宽松，2.9KB 残缺文件（只有 sp 没有云变量）被当有效缓存
+  - 新增 `validate_gfs_grib(path, variables)`：用 cfgrib 打开校验含全部预期变量
+  - `download_gfs_grib` 两处接入：(1) 缓存命中前校验，残缺则删重下；(2) 下载后校验，残缺则删返回 False
+  - TDD：`tests/test_gfs_fetcher.py` 6 个测试
+  - 实测：删残缺缓存重下，16KB 含 hcc/mcc/lcc/sp，parser 正常解析
 
-#### 4b.7 reporter 报告更新
-- "云边界梯度" → "天边云距离"
-- 显示：距离 km + 方位角 + 有无云缝
-- 例：`天边云距离: 45km (方位280°) 有云缝` 或 `天边云距离: >200km 四面满云`
-
-#### 4b.8 测试
-- `test_boundary_distance`：mock 2D 网格测试方向性搜索
-- 边界 case：全满云、全晴空、近边界、远边界
-- 目标：回归 108 tests → ~120 tests
+#### 4b.8 测试目标 ✅
+- `test_compute_boundary_distance`：mock 2D 网格，case 含全满云/全晴空/近边界/远边界/出界 ✅
+- `test_penalty_score`：乘法合成的边界 case ✅
+- `test_fusion`：提前退出路径 ✅
+- 目标：108 → ~118 tests → **实际 181 passed，远超目标**
+- **完成**：
+  - `tests/test_reporter.py` 新建 18 个测试（reporter 此前 0% 覆盖，4b.7 大改必须有保护）：format_score_bar / describe_boundary_distance 6 个边界 / generate_report 9 个（含天边云距离格式、旧字段移除、阈值从 config 读取、日出日落标题）
+  - `tests/test_correction.py` +2 个 None 容错测试（真实数据暴露：parser 对 precipitation 返回 None 时崩溃）
+  - **修 correction None 健壮性**：入口对 None pressure/wind/precip 给默认值
+  - **修 reporter None 健壮性**：`weather.get("x", 0)` 改 `weather.get("x") or 0`（显式 None 也转 0）
+  - **真实端到端验证**（用缓存 GFS+CAMS）：杭州 7/27 日落，hcc=1.0 满云 → 天边云距离 500km 四面满云 → 综合分 0.01 基本没戏，物理正确
+- **覆盖率**：model/* 96-100%，utils/* 100%，parser 86%，reporter 从 0% 提升。cams_fetcher 0%（网络依赖，历史问题）
 
 ### 执行顺序
 
-4b.1 → 4b.2 → 4b.3 → 4b.4 → 4b.5 → 4b.6 → 4b.7 → 4b.8
+4b.1（惩罚项乘法）→ 4b.2（提前退出）→ 4b.5（sun_azimuth）→ 4b.4（parser hcc_2d）→ 4b.3（boundary_distance）→ 4b.6（config）→ 4b.7（reporter）→ 4b.8（测试）
+
+> 顺序调整说明：先做 4b.1/4b.2（零成本高价值），再做依赖链 4b.5→4b.4→4b.3（sun_azimuth 是 boundary_distance 的输入，parser 是 boundary_distance 的数据源），最后 config/reporter/测试收口。
+
+### 不做的事
+
+- 不照搬 chromasky 的 400/500km 阈值——~~它跑全国网格，你做单城市，尺度不同~~ **（已修正：400/500 是切向几何决定，单城市同样适用，照搬）**
+- 不改 HCC/MCC/LCC 的线性曲线为阶梯——线性更利于回测
+- 不改品质项权重为 0.8/0.1/0.1——权重靠回测校准，不靠照搬
+- 不动降级方案和修正项——这是你比 chromasky 好的地方
 
 
 ---
@@ -690,6 +761,51 @@ SKILL.md 精简，只放触发规则和子功能路由。三个功能的详细�
 - [ ] 微信定时推送
 - [ ] 多城市批量查询 + 排行榜
 - [ ] 模型超参自动调优
+
+## Phase 6: 地标级定位 + 海拔修正 ⬜
+
+> **依赖 Phase 4b.3**：天边云方向搜索实现前，同城内地标坐标差异对各因子几乎无影响（头顶云/AOD/气象场均在 GFS 同一格点内），做地标定位没价值。4b.3 上线后，沿太阳方位角 500km 射线对起点敏感，地标定位才有实质意义。
+
+### 背景
+
+当前 `config.yaml` 城市表是城市中心点坐标（如杭州 30.27, 120.16），用户说"杭州"算的是市中心。但用户实际可能在西湖边、良渚、千岛湖——同一"杭州"实际位置能差 150km，日落方位角、天边云搜索起点、日落时刻都有实质差异。
+
+### 可行性结论
+
+- **地理精度不是瓶颈**：GFS 0.25° 网格内同城地点差异对头顶云/AOD 无影响，敏感的只有天边云射线（4b.3）和日落时刻
+- **数据源已有**：环境内置高德地图 MCP（`maps_text_search` / `maps_geo`），可查地标/小区/景点坐标，精度 10-50m，零成本
+- **Python 代码几乎不动**：只需在 agent 流程层加"地名 → 坐标"的解析步骤
+
+### 改动清单
+
+#### 6.1 predict.md 加地标解析流程 ⬜
+- agent 收到 `--location 杭州 西湖` 或 "我在良渚" 时：
+  1. 调高德 `maps_text_search` 查候选 POI
+  2. 若跨城歧义（如"西湖公园"全国几十个）→ 让用户确认城市
+  3. 拿到坐标后传 `glow_predict.py --lat X --lon Y`
+- 用户只说城市名时仍走 `config.yaml` 城市表 fallback
+- 文件：`references/predict.md`
+
+#### 6.2 报告回显实际坐标 ⬜
+- reporter 显示 `地点: 杭州 西湖 30.24°N 120.15°E (海拔 12m)` 而非城市名
+- 让用户知道算的是哪个具体点，避免"杭州"歧义
+- 文件：`output/reporter.py`
+
+#### 6.3 海拔修正天边云搜索 ⬜  [可选，看回测]
+- 4b.3 的切向几何假设观测者在海平面
+- 海拔 h 的观测者地平线距离 = R·arccos(R/(R+h))，h=500m 时地平线远约 25km
+- 若回测发现山顶观测点系统性偏差大，再加 `optimal_distance += altitude_correction`
+- 默认不做，标记为 4b.3 上线后的观测驱动项
+
+### 不做的事
+
+- **网格分辨率提升**：GFS 原生 0.25°，插值加密不产生真实信息，单点预测收益极低
+- **同城内细分地标**（西湖 vs 钱江新城）：4b.3 之前结果差 < 0.02，用户感知不到
+- **观测点遮挡建模**（山/楼挡视线）：复杂度太高，留给未来
+
+### 执行顺序
+
+4b.3 完成 → 6.1（地标解析）→ 6.2（报告回显）→ 6.3（海拔修正，观测驱动）
 
 ## 关键依赖
 

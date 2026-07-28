@@ -65,6 +65,23 @@ def describe_pressure_trend(delta: float) -> str:
         return "平稳"
 
 
+def describe_boundary_distance(distance: float, optimal: float, max_distance: float) -> str:
+    """天边云距离的文字描述。
+
+    距离语义：沿太阳方位角射线找到的第一个晴空点距离。
+    - 距离远（接近 optimal）→ 天边云在最佳位置，霞光空间充足
+    - 距离短 → 天边云太近，霞光空间不足
+    - 距离=max → 找不到晴空点，四面满云
+    """
+    if distance >= max_distance:
+        return "四面满云无云缝"
+    if distance >= optimal * 0.8:
+        return "天边云位置较佳"
+    if distance >= optimal * 0.4:
+        return "天边云偏近"
+    return "天边云过近"
+
+
 def generate_report(
     city_name: str,
     lat: float,
@@ -122,19 +139,23 @@ def generate_report(
     lines.append(f"最佳观测时段: {best_window} (北京时间)")
     lines.append("")
 
-    # 原始气象数据
+    # 原始气象数据（None 值统一转 0/默认，避免格式化崩溃）
     lines.append("[原始气象数据]")
-    hcc = weather.get("hcc", 0)
-    mcc = weather.get("mcc", 0)
-    lcc = weather.get("lcc", 0)
+    hcc = weather.get("hcc") or 0
+    mcc = weather.get("mcc") or 0
+    lcc = weather.get("lcc") or 0
     pres = weather.get("surface_pressure")
     pres_prev = weather.get("surface_pressure_prev")
-    wind = weather.get("wind_speed", 0)
-    precip = weather.get("precipitation", 0)
+    wind = weather.get("wind_speed") or 0
+    precip = weather.get("precipitation") or 0
     humidity = weather.get("humidity")
     visibility = weather.get("visibility")
     aod = weather.get("aod550")
-    boundary_grad = weather.get("boundary_gradient", 0)
+    boundary_dist = weather.get("boundary_distance") or 0
+    sun_az = weather.get("sun_azimuth") or 0
+    b_cfg = config_scoring["boundary"]
+    optimal_d = b_cfg["optimal_distance"]
+    max_d = b_cfg["max_search_distance"]
 
     lines.append(
         f"高云覆盖: {hcc:.2f}          "
@@ -194,9 +215,11 @@ def generate_report(
     elif aod_used:
         lines.append("AOD550: 不可用 (降级使用湿度+能见度)")
 
+    # 天边云距离（沿太阳方位角射线搜索的第一个晴空点距离）
+    bnd_desc = describe_boundary_distance(boundary_dist, optimal_d, max_d)
     lines.append(
-        f"云边界梯度: {boundary_grad:.2f}         "
-        f"(越高越好, {'当前偏低' if boundary_grad < 0.3 else '当前中等' if boundary_grad < 0.5 else '当前较高'})"
+        f"天边云距离: {boundary_dist:.0f}km (方位{sun_az:.0f}°)         "
+        f"(最佳~{optimal_d:.0f}km, >{max_d:.0f}km 无云缝, {bnd_desc})"
     )
     lines.append("")
 
@@ -212,9 +235,11 @@ def generate_report(
         f"  ├─ 中云品质: {factors['score_mcc']:.2f}      "
         f"({mcc:.2f}{'处于理想区间' if q['mcc_optimal_min'] <= mcc <= q['mcc_optimal_max'] else '偏离理想区间'})"
     )
-    bnd_desc = "梯度偏低, 云边缘较平直" if factors["score_boundary"] < 0.4 else \
-               "梯度中等" if factors["score_boundary"] < 0.7 else "梯度较高, 云层有层次"
-    lines.append(f"  └─ 云边界: {factors['score_boundary']:.2f}        ({bnd_desc})")
+    bnd_detail = describe_boundary_distance(boundary_dist, optimal_d, max_d)
+    lines.append(
+        f"  └─ 天边云: {factors['score_boundary']:.2f}        "
+        f"({boundary_dist:.0f}km, {bnd_detail})"
+    )
 
     lines.append(f"惩罚分: {fusion_result['penalty_score']:.2f}")
     lines.append(
